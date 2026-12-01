@@ -166,8 +166,21 @@ class ApiService {
   }
 
   // 🌟 12-Week Visit Planner Board APIs
-  static Future<http.Response> getWeeklyVisitPlansBoard() async {
-    final url = Uri.parse('${AppConfig.baseUrl}/visit-plans');
+  static Future<http.Response> getWeeklyVisitPlansBoard({
+    DateTime? startDate,
+    DateTime? endDate,
+    String? assignedTo,
+  }) async {
+    final query = <String, String>{
+      if (startDate != null)
+        'start_date': startDate.toIso8601String().substring(0, 10),
+      if (endDate != null)
+        'end_date': endDate.toIso8601String().substring(0, 10),
+      if (assignedTo != null && assignedTo.isNotEmpty)
+        'assigned_to': assignedTo,
+    };
+    final base = Uri.parse('${AppConfig.baseUrl}/visit-plans');
+    final url = query.isEmpty ? base : base.replace(queryParameters: query);
     return await get(url);
   }
 

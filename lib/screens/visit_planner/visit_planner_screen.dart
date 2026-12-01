@@ -49,6 +49,8 @@ class VisitPlannerScreenState extends State<VisitPlannerScreen> {
   String _selectedUserId = 'all';
   String _selectedStatusFilter = 'all';
   List<dynamic> _usersList = [];
+  final Set<String> _loadedMonths = {};
+  DateTime? _lastBoardFetchAt;
 
   Future<void> _checkAdminAndFetchUsers() async {
     try {
@@ -317,15 +319,43 @@ class VisitPlannerScreenState extends State<VisitPlannerScreen> {
     });
   }
 
+  String _monthKey(DateTime day) =>
+      '${day.year}-${day.month.toString().padLeft(2, '0')}';
+
   Future<void> refreshVisitPlans({
     DateTime? targetWeek,
     bool isSilent = false,
+    bool force = false,
   }) async {
     if (!mounted) return;
-    ApiService.clearCache();
+    final anchorDay = (targetWeek ?? _focusedDay).toLocal();
+    final monthKey = _monthKey(anchorDay);
+    final now = DateTime.now();
+
+    if (!force &&
+        _loadedMonths.contains(monthKey) &&
+        _loadErrorMessage == null &&
+        _lastBoardFetchAt != null &&
+        now.difference(_lastBoardFetchAt!) < const Duration(seconds: 60)) {
+      _queueWeekFocus(targetWeek);
+      return;
+    }
+
+    if (force) {
+      _loadedMonths.clear();
+    }
+
     if (!isSilent) setState(() => _isLoading = true);
     try {
-      final response = await ApiService.getWeeklyVisitPlansBoard();
+      final monthStart = DateTime(anchorDay.year, anchorDay.month, 1);
+      final monthEnd = DateTime(anchorDay.year, anchorDay.month + 1, 0);
+      final rangeStart = monthStart.subtract(const Duration(days: 7));
+      final rangeEnd = monthEnd.add(const Duration(days: 7));
+
+      final response = await ApiService.getWeeklyVisitPlansBoard(
+        startDate: rangeStart,
+        endDate: rangeEnd,
+      );
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body);
         List<dynamic> plans = data['visit_plans'] ?? [];
@@ -341,8 +371,32 @@ class VisitPlannerScreenState extends State<VisitPlannerScreen> {
             .toList();
 
         if (mounted) {
+          final mergedById = <String, dynamic>{};
+          if (!force) {
+            for (final existing in _visitPlans) {
+              if (existing is! Map) continue;
+              final pDate = _parseDate(existing['planned_date']);
+              final inFetchedRange =
+                  pDate != null &&
+                  !pDate.isBefore(rangeStart) &&
+                  !pDate.isAfter(rangeEnd.add(const Duration(days: 1)));
+              if (!inFetchedRange) {
+                final id = existing['id']?.toString();
+                if (id != null && id.isNotEmpty) mergedById[id] = existing;
+              }
+            }
+          }
+          for (final plan in plans) {
+            final id = plan['id']?.toString();
+            if (id != null && id.isNotEmpty) mergedById[id] = plan;
+          }
+          final mergedPlans = mergedById.values.toList();
+
+          _loadedMonths.add(monthKey);
+          _lastBoardFetchAt = DateTime.now();
+
           setState(() {
-            _visitPlans = plans;
+            _visitPlans = mergedPlans;
             _loadErrorMessage = null;
             _generateWeeks(_visitPlans, ensureWeek: targetWeek);
             _isLoading = false;
@@ -364,7 +418,7 @@ class VisitPlannerScreenState extends State<VisitPlannerScreen> {
   }
 
   Future<void> _fetchVisitPlans({DateTime? targetWeek}) =>
-      refreshVisitPlans(targetWeek: targetWeek);
+      refreshVisitPlans(targetWeek: targetWeek, force: true);
 
   Future<void> _fetchRepeatedVisits() async {
     setState(() => _isLoadingRepeated = true);
@@ -390,7 +444,7 @@ class VisitPlannerScreenState extends State<VisitPlannerScreen> {
 
   Future<void> _refreshPlannerData() async {
     await Future.wait([
-      refreshVisitPlans(isSilent: true),
+      refreshVisitPlans(isSilent: true, force: true),
       _fetchRepeatedVisits(),
     ]);
 
@@ -565,6 +619,7 @@ class VisitPlannerScreenState extends State<VisitPlannerScreen> {
           },
           onPageChanged: (focusedDay) {
             _focusedDay = focusedDay;
+            refreshVisitPlans(targetWeek: focusedDay, isSilent: true);
           },
           eventLoader: _getEventsForDay,
           calendarBuilders: CalendarBuilders(

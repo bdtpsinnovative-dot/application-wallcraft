@@ -230,23 +230,46 @@ class CustomerInfoCard extends StatelessWidget {
                             ),
                             const SizedBox(width: 8),
                             Expanded(
-                              child: Text(
-                                item['name'] ?? '',
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  color: isSelected
-                                      ? kLimeGreen
-                                      : (isVisitPlanOverdue
-                                            ? Colors.redAccent
-                                            : (isGeneral
-                                                  ? Colors.white70
-                                                  : Colors.white)),
-                                  fontWeight: (isPipeline || isVisitPlan)
-                                      ? FontWeight.bold
-                                      : FontWeight.normal,
-                                  fontSize: 13,
-                                ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    item['name'] ?? '',
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      color: isSelected
+                                          ? kLimeGreen
+                                          : (isVisitPlanOverdue
+                                                ? Colors.redAccent
+                                                : (isGeneral
+                                                      ? Colors.white70
+                                                      : Colors.white)),
+                                      fontWeight: (isPipeline || isVisitPlan)
+                                          ? FontWeight.bold
+                                          : FontWeight.normal,
+                                      fontSize: 13,
+                                    ),
+                                  ),
+                                  if (item['name_th'] != null &&
+                                      item['name_th']
+                                          .toString()
+                                          .trim()
+                                          .isNotEmpty)
+                                    Padding(
+                                      padding: const EdgeInsets.only(top: 2),
+                                      child: Text(
+                                        item['name_th'].toString(),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          color: Colors.white54,
+                                          fontSize: 11,
+                                        ),
+                                      ),
+                                    ),
+                                ],
                               ),
                             ),
                             const SizedBox(width: 8),

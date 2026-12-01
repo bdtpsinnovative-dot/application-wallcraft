@@ -91,6 +91,11 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
       title: 'Wallcraft',
       locale: DevicePreview.locale(context),
       theme: ThemeData(
+        brightness: Brightness.dark,
+        platform: kIsWeb ? TargetPlatform.iOS : null,
+        fontFamily: (kIsWeb || defaultTargetPlatform != TargetPlatform.iOS)
+            ? 'IBMPlexSansThai'
+            : null,
         scaffoldBackgroundColor: kDarkBg,
         canvasColor: kDarkBg,
         dialogBackgroundColor: const Color(0xFF1C1C1E),

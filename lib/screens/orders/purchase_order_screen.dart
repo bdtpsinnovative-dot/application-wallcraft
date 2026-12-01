@@ -369,7 +369,14 @@ class _PurchaseOrderScreenState extends State<PurchaseOrderScreen>
       for (var p in _pipelineData) {
         if (p['company'] != null && p['company']['name'] != null) {
           final compName = p['company']['name'].toString().toLowerCase();
-          if (compName.contains(lowerFilter)) {
+          final compNameTh =
+              (p['company']['name_th']?.toString() ?? '').toLowerCase();
+          final compactFilter = lowerFilter.replaceAll(RegExp(r'[\s\-_.,()&/]+'), '');
+          final compactName =
+              '$compName$compNameTh'.replaceAll(RegExp(r'[\s\-_.,()&/]+'), '');
+          if (compName.contains(lowerFilter) ||
+              compNameTh.contains(lowerFilter) ||
+              (compactFilter.length >= 2 && compactName.contains(compactFilter))) {
             // เช็คว่าไม่ได้เป็น Visit Plan ไปแล้ว
             if (!results.any((r) => r['id'] == p['company']['id'])) {
               final Map<String, dynamic> pipelineCompanyData =
