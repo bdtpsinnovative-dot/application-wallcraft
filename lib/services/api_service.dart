@@ -85,14 +85,36 @@ class ApiService {
     _categoriesCache = null;
   }
 
-  static Future<http.Response> getPipeline({String? userId}) async {
-    if (userId == null && _pipelineCache != null) return _pipelineCache!;
-    final query = (userId != null && userId.isNotEmpty)
-        ? '?user_id=$userId'
-        : '';
+  static Future<http.Response> getPipeline({
+    String? userId,
+    double? lat,
+    double? lng,
+    String? mode,
+  }) async {
+    final bool hasGps = lat != null && lng != null;
+    final bool hasMode = mode != null && mode.isNotEmpty;
+    if (userId == null && !hasGps && !hasMode && _pipelineCache != null) {
+      return _pipelineCache!;
+    }
+    final params = <String, String>{};
+    if (userId != null && userId.isNotEmpty) {
+      params['user_id'] = userId;
+    }
+    if (hasGps) {
+      params['lat'] = lat.toStringAsFixed(5);
+      params['lng'] = lng.toStringAsFixed(5);
+    }
+    if (hasMode) {
+      params['mode'] = mode;
+    }
+    final query = params.isEmpty
+        ? ''
+        : '?${params.entries.map((e) => '${Uri.encodeQueryComponent(e.key)}=${Uri.encodeQueryComponent(e.value)}').join('&')}';
     final url = Uri.parse('${AppConfig.baseUrl}/profile/pipeline$query');
     final res = await get(url);
-    if (userId == null && res.statusCode == 200) _pipelineCache = res;
+    if (userId == null && !hasGps && !hasMode && res.statusCode == 200) {
+      _pipelineCache = res;
+    }
     return res;
   }
 

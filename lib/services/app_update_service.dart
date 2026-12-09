@@ -15,6 +15,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../constants.dart';
 import '../main.dart' as main_app;
 import 'api_service.dart';
+import 'app_menu_config_service.dart';
 
 class AppUpdateService {
   static const _installDeviceIdKey = 'wallcraft_install_device_id';
@@ -187,6 +188,7 @@ class AppUpdateService {
       }
 
       final data = jsonDecode(response.body) as Map<String, dynamic>;
+      unawaited(AppMenuConfigService.applyFromPayload(data));
       final isIos = Platform.isIOS;
       final latestVersion = (isIos
               ? data['latest_version_ios']

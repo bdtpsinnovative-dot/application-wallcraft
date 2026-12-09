@@ -154,19 +154,14 @@ class CustomerInfoCard extends StatelessWidget {
                     itemBuilder: (context, item, isSelected, isFocused) {
                       if (item == null) return const SizedBox();
 
-                      bool isVisitPlan = item['is_visit_plan'] == true;
-                      bool isVisitPlanOverdue =
+                      final bool isVisitPlan = item['is_visit_plan'] == true;
+                      final bool isVisitPlanOverdue =
                           item['is_visit_plan_overdue'] == true;
-                      bool isPipeline = item['is_pipeline'] == true;
-                      bool isNearby = item['is_nearby'] == true;
-                      bool isTeam =
-                          item['is_team'] == true && item['is_mine'] != true;
-                      bool isGlobal =
-                          item['is_global'] == true && item['is_mine'] != true;
-                      bool isMine =
-                          item['is_mine'] == true ||
-                          (isPipeline && !isTeam && !isGlobal);
-                      bool isGeneral =
+                      final bool isPipeline = item['is_pipeline'] == true;
+                      final bool isNearby = item['is_nearby'] == true;
+                      final double? distanceMeters =
+                          (item['distance_m'] as num?)?.toDouble();
+                      final bool isGeneral =
                           item['is_general'] == true ||
                           (!isPipeline && !isVisitPlan);
                       final planDate = DateTime.tryParse(
@@ -177,30 +172,17 @@ class CustomerInfoCard extends StatelessWidget {
                           ? ''
                           : '${planDate.day}/${planDate.month}/${(planDate.year + 543) % 100}';
 
-                      int projCount = isPipeline && item['projects'] != null
-                          ? (item['projects'] as List).length
-                          : 0;
-
-                      // 🌟 ไอคอนนำหน้าบอกประเภทบริษัททันที (ของเรา / ของทีม / ส่วนกลาง / แผนงาน / ทั่วไป)
-                      IconData leadingIcon = Icons.domain_outlined;
-                      Color leadingColor = Colors.white30;
-                      if (isVisitPlan) {
-                        leadingIcon = isVisitPlanOverdue
-                            ? Icons.warning_rounded
-                            : Icons.calendar_month_rounded;
-                        leadingColor = isVisitPlanOverdue
-                            ? Colors.redAccent
-                            : Colors.greenAccent;
-                      } else if (isMine) {
-                        leadingIcon = Icons.business_rounded;
-                        leadingColor = Colors.amber;
-                      } else if (isTeam) {
-                        leadingIcon = Icons.people_alt_rounded;
-                        leadingColor = Colors.orangeAccent;
-                      } else if (isGlobal) {
-                        leadingIcon = Icons.public_rounded;
-                        leadingColor = Colors.tealAccent;
-                      }
+                      // ไอคอนแบบคลีน: ปฏิทินสำหรับแผนงาน, ตึกเรียบๆ สำหรับรายการอื่น
+                      final IconData leadingIcon = isVisitPlan
+                          ? (isVisitPlanOverdue
+                                ? Icons.warning_rounded
+                                : Icons.calendar_month_rounded)
+                          : Icons.business_outlined;
+                      final Color leadingColor = isVisitPlan
+                          ? (isVisitPlanOverdue
+                                ? Colors.redAccent
+                                : Colors.greenAccent)
+                          : (isSelected ? kLimeGreen : Colors.white38);
 
                       return Container(
                         padding: const EdgeInsets.symmetric(
@@ -210,15 +192,15 @@ class CustomerInfoCard extends StatelessWidget {
                         decoration: BoxDecoration(
                           border: Border(
                             bottom: BorderSide(
-                              color: Colors.white.withOpacity(0.05),
+                              color: Colors.white.withValues(alpha: 0.05),
                             ),
                           ),
                           color: isVisitPlan
                               ? (isVisitPlanOverdue
-                                    ? Colors.redAccent.withOpacity(0.14)
-                                    : Colors.green.withOpacity(0.1))
-                              : (isPipeline
-                                    ? Colors.indigo.withOpacity(0.08)
+                                    ? Colors.redAccent.withValues(alpha: 0.14)
+                                    : Colors.green.withValues(alpha: 0.1))
+                              : (isNearby
+                                    ? Colors.redAccent.withValues(alpha: 0.08)
                                     : Colors.transparent),
                         ),
                         child: Row(
@@ -226,7 +208,7 @@ class CustomerInfoCard extends StatelessWidget {
                             Icon(
                               leadingIcon,
                               color: leadingColor,
-                              size: isGeneral ? 15 : 16,
+                              size: 16,
                             ),
                             const SizedBox(width: 8),
                             Expanded(
@@ -256,7 +238,15 @@ class CustomerInfoCard extends StatelessWidget {
                                       item['name_th']
                                           .toString()
                                           .trim()
-                                          .isNotEmpty)
+                                          .isNotEmpty &&
+                                      !(item['name']?.toString() ?? '')
+                                          .toLowerCase()
+                                          .contains(
+                                            item['name_th']
+                                                .toString()
+                                                .trim()
+                                                .toLowerCase(),
+                                          ))
                                     Padding(
                                       padding: const EdgeInsets.only(top: 2),
                                       child: Text(
@@ -276,134 +266,68 @@ class CustomerInfoCard extends StatelessWidget {
                             Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                if (isNearby && isPipeline && projCount > 0)
+                                if (isVisitPlan && visitPlanDateLabel.isNotEmpty)
+                                  Container(
+                                    margin: EdgeInsets.only(
+                                      right: isNearby ? 4 : 0,
+                                    ),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 6,
+                                      vertical: 3,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color:
+                                          (isVisitPlanOverdue
+                                                  ? Colors.redAccent
+                                                  : Colors.greenAccent)
+                                              .withValues(alpha: 0.18),
+                                      borderRadius: BorderRadius.circular(6),
+                                    ),
+                                    child: Text(
+                                      visitPlanDateLabel,
+                                      style: TextStyle(
+                                        color: isVisitPlanOverdue
+                                            ? Colors.redAccent
+                                            : Colors.greenAccent,
+                                        fontSize: 9,
+                                        fontWeight: FontWeight.bold,
+                                      ),
+                                    ),
+                                  ),
+                                if (isNearby)
                                   Container(
                                     padding: const EdgeInsets.symmetric(
                                       horizontal: 6,
                                       vertical: 3,
                                     ),
                                     decoration: BoxDecoration(
-                                      color: Colors.amber.withOpacity(0.18),
-                                      borderRadius: BorderRadius.circular(6),
-                                      border: Border.all(
-                                        color: Colors.amber.withOpacity(0.35),
-                                        width: 1,
+                                      color: Colors.redAccent.withValues(
+                                        alpha: 0.16,
                                       ),
+                                      borderRadius: BorderRadius.circular(6),
                                     ),
                                     child: Row(
                                       mainAxisSize: MainAxisSize.min,
                                       children: [
-                                        const SizedBox(
-                                          width: 16,
-                                          height: 16,
-                                          child: Stack(
-                                            alignment: Alignment.center,
-                                            children: [
-                                              Icon(
-                                                Icons.star,
-                                                color: Colors.amber,
-                                                size: 16,
-                                              ),
-                                              Positioned(
-                                                top: 2,
-                                                child: Icon(
-                                                  Icons.location_on,
-                                                  color: Colors.redAccent,
-                                                  size: 9,
-                                                ),
-                                              ),
-                                            ],
-                                          ),
+                                        const Icon(
+                                          Icons.location_on_rounded,
+                                          color: Colors.redAccent,
+                                          size: 11,
                                         ),
-                                        const SizedBox(width: 3),
+                                        const SizedBox(width: 2),
                                         Text(
-                                          "$projCount",
+                                          distanceMeters != null
+                                              ? '${distanceMeters.round()}ม.'
+                                              : 'ใกล้คุณ',
                                           style: const TextStyle(
-                                            color: Colors.amber,
-                                            fontSize: 10,
+                                            color: Colors.redAccent,
+                                            fontSize: 9,
                                             fontWeight: FontWeight.bold,
                                           ),
                                         ),
                                       ],
                                     ),
-                                  )
-                                else ...[
-                                  if (isVisitPlan)
-                                    Container(
-                                      margin: const EdgeInsets.only(right: 4),
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 6,
-                                        vertical: 3,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color:
-                                            (isVisitPlanOverdue
-                                                    ? Colors.redAccent
-                                                    : Colors.greenAccent)
-                                                .withOpacity(0.18),
-                                        borderRadius: BorderRadius.circular(6),
-                                      ),
-                                      child: Text(
-                                        visitPlanDateLabel,
-                                        style: TextStyle(
-                                          color: isVisitPlanOverdue
-                                              ? Colors.redAccent
-                                              : Colors.greenAccent,
-                                          fontSize: 9,
-                                          fontWeight: FontWeight.bold,
-                                        ),
-                                      ),
-                                    ),
-                                  if (isNearby)
-                                    Container(
-                                      margin: const EdgeInsets.only(right: 4),
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 5,
-                                        vertical: 3,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: Colors.redAccent.withOpacity(
-                                          0.2,
-                                        ),
-                                        borderRadius: BorderRadius.circular(6),
-                                      ),
-                                      child: const Icon(
-                                        Icons.location_on,
-                                        color: Colors.redAccent,
-                                        size: 12,
-                                      ),
-                                    ),
-                                  if (isPipeline && projCount > 0)
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 5,
-                                        vertical: 3,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: Colors.amber.withOpacity(0.2),
-                                        borderRadius: BorderRadius.circular(6),
-                                      ),
-                                      child: Row(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          const Icon(
-                                            Icons.star,
-                                            color: Colors.amber,
-                                            size: 11,
-                                          ),
-                                          const SizedBox(width: 2),
-                                          Text(
-                                            "$projCount",
-                                            style: const TextStyle(
-                                              color: Colors.amber,
-                                              fontSize: 9,
-                                              fontWeight: FontWeight.bold,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                ],
+                                  ),
                               ],
                             ),
                           ],

@@ -115,27 +115,29 @@ class PoolOrderCard extends StatelessWidget {
 
     return AnimatedContainer(
       duration: const Duration(milliseconds: 400),
-      margin: const EdgeInsets.only(bottom: 12),
+      margin: const EdgeInsets.only(bottom: 7),
       decoration: BoxDecoration(
         color: kCardDark,
-        borderRadius: BorderRadius.circular(22),
-        // ถ้าติดดาว ขอบจะเรืองแสงเป็นสีทองพรีเมียม
-        border: Border.all(
-          color: isImportant ? kPremiumGold.withOpacity(0.6) : Colors.white.withOpacity(0.08),
-          width: isImportant ? 1.5 : 1,
-        ),
+        borderRadius: BorderRadius.circular(14),
+        // ไร้ขอบสำหรับรายการปกติ (ถ้าติดดาวมีเส้นทองบางๆ เท่านั้น)
+        border: isImportant
+            ? Border.all(
+                color: kPremiumGold.withValues(alpha: 0.45),
+                width: 1,
+              )
+            : null,
         boxShadow: isImportant
             ? [
                 BoxShadow(
-                  color: kPremiumGold.withOpacity(0.12),
-                  blurRadius: 12,
-                  spreadRadius: 2,
+                  color: kPremiumGold.withValues(alpha: 0.10),
+                  blurRadius: 10,
+                  spreadRadius: 1,
                 )
               ]
             : [],
       ),
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(22),
+        borderRadius: BorderRadius.circular(14),
         child: Stack(
           children: [
             // Background Gradient อ่อนๆ สำหรับรายการสำคัญ
@@ -148,7 +150,7 @@ class PoolOrderCard extends StatelessWidget {
                   height: 100,
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
-                    color: kPremiumGold.withOpacity(0.05),
+                    color: kPremiumGold.withValues(alpha: 0.05),
                   ),
                 ),
               ),
@@ -163,31 +165,26 @@ class PoolOrderCard extends StatelessWidget {
                   ).then((_) => onRefresh());
                 },
                 child: Padding(
-                  padding: const EdgeInsets.all(16),
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
                   child: Row(
                     children: [
                       // ส่วนของ Icon ประจำประเภทโครงการ
                       Container(
-                        width: 52,
-                        height: 52,
+                        width: 40,
+                        height: 40,
                         decoration: BoxDecoration(
-                          color: isImportant 
-                              ? kPremiumGold.withOpacity(0.1) 
-                              : kNeonPurple.withOpacity(0.1),
-                          borderRadius: BorderRadius.circular(16),
-                          border: Border.all(
-                            color: isImportant 
-                                ? kPremiumGold.withOpacity(0.3) 
-                                : kNeonPurple.withOpacity(0.2)
-                          ),
+                          color: isImportant
+                              ? kPremiumGold.withValues(alpha: 0.12)
+                              : kNeonPurple.withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(11),
                         ),
                         child: Icon(
-                          cardIcon, 
-                          color: isImportant ? kPremiumGold : kNeonPurple, 
-                          size: 28
+                          cardIcon,
+                          color: isImportant ? kPremiumGold : kNeonPurple,
+                          size: 21,
                         ),
                       ),
-                      const SizedBox(width: 16),
+                      const SizedBox(width: 11),
 
                       // ข้อมูลตัวอักษร
                       Expanded(
@@ -199,94 +196,81 @@ class PoolOrderCard extends StatelessWidget {
                               style: TextStyle(
                                 color: isImportant ? kPremiumGold : Colors.white,
                                 fontWeight: FontWeight.bold,
-                                fontSize: 16,
+                                fontSize: 14,
                                 height: 1.2,
                               ),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                             ),
-                            const SizedBox(height: 6),
-                            
+                            const SizedBox(height: 3),
+
                             // ชื่อเซลล์
                             Row(
                               children: [
-                                const Icon(Icons.person_pin_rounded, size: 14, color: Colors.white54),
-                                const SizedBox(width: 6),
+                                const Icon(Icons.person_pin_rounded, size: 12.5, color: Colors.white54),
+                                const SizedBox(width: 5),
                                 Expanded(
                                   child: Text(
                                     saleName,
-                                    style: const TextStyle(color: Colors.white70, fontSize: 13),
+                                    style: const TextStyle(color: Colors.white70, fontSize: 11.5),
                                     overflow: TextOverflow.ellipsis,
                                   ),
                                 ),
                               ],
                             ),
-                            const SizedBox(height: 4),
+                            const SizedBox(height: 2),
 
-                            // บริษัท/ผู้ติดต่อ
+                            // บริษัท/ผู้ติดต่อ + วันที่ (บรรทัดเดียวกัน ประหยัดพื้นที่)
                             Row(
                               children: [
-                                Icon(Icons.business_center_rounded, size: 13, color: Colors.grey[500]),
-                                const SizedBox(width: 6),
+                                Icon(Icons.business_center_rounded, size: 11.5, color: Colors.grey[500]),
+                                const SizedBox(width: 5),
                                 Expanded(
                                   child: Text(
                                     displayCompany,
-                                    style: TextStyle(color: Colors.grey[500], fontSize: 12),
+                                    style: TextStyle(color: Colors.grey[500], fontSize: 11),
                                     overflow: TextOverflow.ellipsis,
                                   ),
                                 ),
+                                const SizedBox(width: 8),
+                                const Icon(Icons.calendar_month_outlined, color: Colors.white38, size: 10.5),
+                                const SizedBox(width: 3),
+                                Text(
+                                  dateStr,
+                                  style: const TextStyle(color: Colors.white38, fontSize: 10.5, fontWeight: FontWeight.w500),
+                                ),
                               ],
-                            ),
-                            const SizedBox(height: 10),
-
-                            // วันที่
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                              decoration: BoxDecoration(
-                                color: Colors.white.withOpacity(0.05),
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  const Icon(Icons.calendar_month_outlined, color: Colors.white38, size: 12),
-                                  const SizedBox(width: 4),
-                                  Text(
-                                    dateStr,
-                                    style: const TextStyle(color: Colors.white38, fontSize: 11, fontWeight: FontWeight.w500),
-                                  ),
-                                ],
-                              ),
                             ),
                           ],
                         ),
                       ),
 
+                      const SizedBox(width: 8),
+
                       // ปุ่มติดดาว (Action Button)
-                      // ปุ่มติดดาว (Action Button) คลีนแล้ว!
-                          Column(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              GestureDetector(
-                                onTap: () {
-                                  if (onToggleImportant != null && projectId.isNotEmpty) {
-                                    onToggleImportant!(projectId, isImportant);
-                                  }
-                                },
-                                child: AnimatedScale(
-                                  duration: const Duration(milliseconds: 200),
-                                  scale: isImportant ? 1.2 : 1.0,
-                                  child: Icon(
-                                    isImportant ? Icons.star_rounded : Icons.star_border_rounded, 
-                                    color: isImportant ? kPremiumGold : Colors.white10,
-                                    size: 28,
-                                  ),
-                                ),
+                      Column(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          GestureDetector(
+                            onTap: () {
+                              if (onToggleImportant != null && projectId.isNotEmpty) {
+                                onToggleImportant!(projectId, isImportant);
+                              }
+                            },
+                            child: AnimatedScale(
+                              duration: const Duration(milliseconds: 200),
+                              scale: isImportant ? 1.2 : 1.0,
+                              child: Icon(
+                                isImportant ? Icons.star_rounded : Icons.star_border_rounded,
+                                color: isImportant ? kPremiumGold : Colors.white10,
+                                size: 24,
                               ),
-                              const SizedBox(height: 20),
-                              const Icon(Icons.arrow_forward_ios_rounded, color: Colors.white24, size: 14),
-                            ],
+                            ),
                           ),
+                          const SizedBox(height: 10),
+                          const Icon(Icons.arrow_forward_ios_rounded, color: Colors.white24, size: 13),
+                        ],
+                      ),
                     ],
                   ),
                 ),

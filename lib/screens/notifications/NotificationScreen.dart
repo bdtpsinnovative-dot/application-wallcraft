@@ -513,7 +513,7 @@ class _NotificationScreenState extends State<NotificationScreen> {
                       height: 1.3,
                       fontWeight: isRead ? FontWeight.normal : FontWeight.w600,
                     ),
-                    maxLines: 2,
+                    maxLines: 3,
                     overflow: TextOverflow.ellipsis,
                   ),
                   const SizedBox(height: 4),

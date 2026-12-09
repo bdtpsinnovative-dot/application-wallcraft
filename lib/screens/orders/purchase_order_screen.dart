@@ -19,6 +19,7 @@ import 'components/product_item_card.dart';
 import 'components/add_project_dialog.dart';
 import 'components/customer_info_card.dart';
 import 'components/project_select_card.dart';
+import '../../widgets/add_company_dialog.dart';
 
 const Color kDarkBg = Color(0xFF000000);
 const Color kGlowPurple = Color(0xFF111111);
@@ -124,12 +125,27 @@ class _PurchaseOrderScreenState extends State<PurchaseOrderScreen>
   }
 
   Future<void> _initAllData() async {
+    final double? initialLat = _currentPosition?.latitude;
+    final double? initialLng = _currentPosition?.longitude;
+
     await Future.wait([
       _fetchInitialData(),
-      _fetchPipeline(),
+      _fetchPipeline(lat: initialLat, lng: initialLng),
       _fetchVisitPlans(),
       _fetchUserLocation(),
     ]);
+
+    if (_currentPosition != null &&
+        (initialLat == null ||
+            initialLng == null ||
+            (_currentPosition!.latitude - initialLat).abs() > 0.001 ||
+            (_currentPosition!.longitude - initialLng).abs() > 0.001)) {
+      await _fetchPipeline(
+        lat: _currentPosition!.latitude,
+        lng: _currentPosition!.longitude,
+      );
+    }
+
     if (mounted) {
       setState(() {
         _isDataReady = true;
@@ -201,9 +217,9 @@ class _PurchaseOrderScreenState extends State<PurchaseOrderScreen>
     }
   }
 
-  Future<void> _fetchPipeline() async {
+  Future<void> _fetchPipeline({double? lat, double? lng}) async {
     try {
-      final response = await ApiService.getPipeline();
+      final response = await ApiService.getPipeline(lat: lat, lng: lng);
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body);
         final list = (data['pipeline'] ?? []) as List<dynamic>;
@@ -382,24 +398,44 @@ class _PurchaseOrderScreenState extends State<PurchaseOrderScreen>
               final Map<String, dynamic> pipelineCompanyData =
                   Map<String, dynamic>.from(p['company']);
 
-              bool isNearby = false;
-              if (_currentPosition != null &&
-                  pipelineCompanyData['lat'] != null &&
-                  pipelineCompanyData['lng'] != null) {
-                double distance = Geolocator.distanceBetween(
-                  _currentPosition!.latitude,
-                  _currentPosition!.longitude,
-                  (pipelineCompanyData['lat'] as num).toDouble(),
-                  (pipelineCompanyData['lng'] as num).toDouble(),
-                );
-                debugPrint(
-                  "[GPS Debug] Company: ${pipelineCompanyData['name']}, User: ${_currentPosition!.latitude}, ${_currentPosition!.longitude}, Comp: ${pipelineCompanyData['lat']}, ${pipelineCompanyData['lng']}, Distance: ${distance}m",
-                );
-                if (distance <= 750) {
-                  // 750 meters
-                  isNearby = true;
-                  pipelineCompanyData['distance_m'] = distance;
+              double? minDistance;
+              if (_currentPosition != null) {
+                final dynamic rawLocs = pipelineCompanyData['locations'];
+                if (rawLocs is List && rawLocs.isNotEmpty) {
+                  for (final loc in rawLocs) {
+                    if (loc is Map && loc['lat'] != null && loc['lng'] != null) {
+                      final double d = _calculateDistance(
+                        _currentPosition!.latitude,
+                        _currentPosition!.longitude,
+                        (loc['lat'] as num).toDouble(),
+                        (loc['lng'] as num).toDouble(),
+                      );
+                      if (minDistance == null || d < minDistance) {
+                        minDistance = d;
+                      }
+                    }
+                  }
                 }
+                if (minDistance == null &&
+                    pipelineCompanyData['lat'] != null &&
+                    pipelineCompanyData['lng'] != null) {
+                  minDistance = _calculateDistance(
+                    _currentPosition!.latitude,
+                    _currentPosition!.longitude,
+                    (pipelineCompanyData['lat'] as num).toDouble(),
+                    (pipelineCompanyData['lng'] as num).toDouble(),
+                  );
+                }
+              }
+
+              final double? serverDist =
+                  (p['distance_m'] as num?)?.toDouble();
+              final double? effectiveDist = minDistance ?? serverDist;
+              final bool isNearby =
+                  (effectiveDist != null && effectiveDist <= 750) ||
+                  (minDistance == null && p['is_nearby'] == true);
+              if (isNearby && effectiveDist != null) {
+                pipelineCompanyData['distance_m'] = effectiveDist;
               }
 
               bool isMine = p['is_mine'] == true;
@@ -416,9 +452,6 @@ class _PurchaseOrderScreenState extends State<PurchaseOrderScreen>
                 }
               }
 
-              if (targetProjects.isEmpty && !isNearby && !isTeamOrGlobal)
-                continue;
-
               pipelineResults.add({
                 ...pipelineCompanyData,
                 'is_pipeline': true,
@@ -434,34 +467,19 @@ class _PurchaseOrderScreenState extends State<PurchaseOrderScreen>
         }
       }
 
-      // Sort logic:
-      // 1. ALL NEARBY companies (both ours 🏢 and team 👥) that are in proximity come FIRST at the very top! (sorted closest distance first)
-      // 2. Below nearby: Our personal companies (🏢) sorted by frequency (api_index)
-      // 3. Below our personal: Team recommended companies (👥) sorted by frequency (api_index)
+      // Sort logic: Nearby companies (<= 750m) at the very top sorted by distance,
+      // followed by Smart Score ranking from backend (api_index).
       pipelineResults.sort((a, b) {
-        bool aNear = a['is_nearby'] == true;
-        bool bNear = b['is_nearby'] == true;
+        final bool aNear = a['is_nearby'] == true;
+        final bool bNear = b['is_nearby'] == true;
 
-        // 1. Nearby companies (within area <= 750m) always come to the VERY TOP!
         if (aNear && !bNear) return -1;
         if (!aNear && bNear) return 1;
         if (aNear && bNear) {
-          // Within nearby: Ours before team, then by closest distance
-          bool aTeam = a['is_team'] == true || a['is_global'] == true;
-          bool bTeam = b['is_team'] == true || b['is_global'] == true;
-          if (!aTeam && bTeam) return -1;
-          if (aTeam && !bTeam) return 1;
-
-          double distA = (a['distance_m'] as num?)?.toDouble() ?? 999999.0;
-          double distB = (b['distance_m'] as num?)?.toDouble() ?? 999999.0;
-          return distA.compareTo(distB);
+          final double distA = (a['distance_m'] as num?)?.toDouble() ?? 999999.0;
+          final double distB = (b['distance_m'] as num?)?.toDouble() ?? 999999.0;
+          if (distA != distB) return distA.compareTo(distB);
         }
-
-        // 2. Non-nearby companies: Personal companies (🏢) come before Team companies (👥)
-        bool aTeam = a['is_team'] == true || a['is_global'] == true;
-        bool bTeam = b['is_team'] == true || b['is_global'] == true;
-        if (!aTeam && bTeam) return -1; // ของเรามาก่อนของทีมเสมอ
-        if (aTeam && !bTeam) return 1; // ของทีมไปอยู่ท้ายเสมอ
 
         return (a['api_index'] as int? ?? 0).compareTo(
           b['api_index'] as int? ?? 0,
@@ -810,12 +828,25 @@ class _PurchaseOrderScreenState extends State<PurchaseOrderScreen>
       body: jsonEncode({'name': name, 'customer_type_id': typeId}),
     );
     if (response.statusCode == 200 || response.statusCode == 201) {
-      final newComp = jsonDecode(response.body);
+      final newComp = Map<String, dynamic>.from(jsonDecode(response.body));
+      final alreadyExists = newComp['already_exists'] == true;
+      final resolvedTypeId = newComp['customer_type_id']?.toString() ?? typeId;
+      if (!mounted) return;
       setState(() {
         _selectedCompany = newComp;
-        if (typeId != null) _selectedCustomerType = typeId;
+        if (resolvedTypeId != null && resolvedTypeId.isNotEmpty) {
+          _selectedCustomerType = resolvedTypeId;
+        }
       });
       _companyDropdownKey.currentState?.changeSelectedItem(newComp);
+      if (alreadyExists) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('พบบริษัทนี้ในระบบแล้ว เลือกให้อัตโนมัติ'),
+            backgroundColor: Colors.green,
+          ),
+        );
+      }
     }
   }
 
@@ -848,102 +879,37 @@ class _PurchaseOrderScreenState extends State<PurchaseOrderScreen>
     );
   }
 
-  // 🌟🌟🌟 ฟังก์ชันแสดง Dialog กลางจอ (เพิ่มบริษัท) 🌟🌟🌟
-  void _showAddCompanyDialog() {
-    String? tempTypeId = _selectedCustomerType;
-    String? customerTypeError;
-    final companyNameCtrl = TextEditingController();
-
-    showDialog(
+  // 🌟🌟🌟 ฟังก์ชันแสดง Dialog กลางจอ (เพิ่มบริษัท พร้อมตรวจซ้ำอัตโนมัติ) 🌟🌟🌟
+  Future<void> _showAddCompanyDialog() async {
+    final result = await showAddCompanyDialog(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDiaState) => AlertDialog(
-          backgroundColor: kCardDark,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(20),
-          ),
-          title: const Text(
-            "เพิ่มบริษัทใหม่",
-            style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
-          ),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              // 🔽 ช่องเลือกประเภทลูกค้าใน Dialog
-              DropdownButtonFormField<String>(
-                value: tempTypeId,
-                isExpanded: true,
-                decoration: _dialogInputDecoration("เลือกประเภทลูกค้า *"),
-                dropdownColor: kCardDark,
-                style: const TextStyle(color: Colors.white),
-                items: _customerTypes
-                    .map(
-                      (item) => DropdownMenuItem<String>(
-                        value: item['id'].toString(),
-                        child: Text(
-                          item['name'] ?? '-',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(color: Colors.white),
-                        ),
-                      ),
-                    )
-                    .toList(),
-                onChanged: (val) => setDiaState(() {
-                  tempTypeId = val;
-                  customerTypeError = null;
-                }),
-              ),
-              if (customerTypeError != null) ...[
-                const SizedBox(height: 6),
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: Text(
-                    customerTypeError!,
-                    style: const TextStyle(
-                      color: Colors.redAccent,
-                      fontSize: 12,
-                    ),
-                  ),
-                ),
-              ],
-              const SizedBox(height: 16),
-
-              // 📝 ช่องกรอกชื่อบริษัทใน Dialog
-              TextField(
-                controller: companyNameCtrl,
-                style: const TextStyle(color: Colors.white),
-                decoration: _dialogInputDecoration("ชื่อบริษัท *"),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text(
-                "ยกเลิก",
-                style: TextStyle(color: Colors.white54),
-              ),
-            ),
-            TextButton(
-              onPressed: () {
-                if (companyNameCtrl.text.trim().isNotEmpty) {
-                  _addNewCompany(companyNameCtrl.text.trim(), tempTypeId);
-                  Navigator.pop(ctx);
-                }
-              },
-              child: const Text(
-                "บันทึก",
-                style: TextStyle(
-                  color: kLimeGreen,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
+      customerTypes: _customerTypes,
+      initialCustomerTypeId: _selectedCustomerType,
     );
+    if (result == null || !mounted) return;
+
+    if (result.isExisting) {
+      final existing = Map<String, dynamic>.from(result.existingCompany!);
+      final existingTypeId = existing['customer_type_id']?.toString();
+      setState(() {
+        _selectedCompany = existing;
+        _selectedCustomerType =
+            existingTypeId == null || existingTypeId.isEmpty
+                ? null
+                : existingTypeId;
+        _isTypeManuallySelected = false;
+      });
+      _companyDropdownKey.currentState?.changeSelectedItem(existing);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('เลือกบริษัทที่มีอยู่แล้ว: ${existing['name']}'),
+          backgroundColor: Colors.green,
+        ),
+      );
+      return;
+    }
+
+    await _addNewCompany(result.newName!, result.customerTypeId);
   }
 
   // 🌟🌟🌟 ฟังก์ชันแสดง Dialog กลางจอ (เพิ่มประเภทลูกค้า) 🌟🌟🌟

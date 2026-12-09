@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../services/app_update_service.dart';
+import '../../services/app_menu_config_service.dart';
 
 import '../tracking/tracking_screen.dart';
 import '../tracking/stock_management_page.dart';
@@ -377,6 +378,8 @@ class _HomeDashboardState extends State<_HomeDashboard>
       duration: const Duration(milliseconds: 3200),
     )..repeat();
     _controller.forward();
+    unawaited(AppMenuConfigService.loadCached());
+    unawaited(AppMenuConfigService.fetchRemoteConfig());
     refreshData();
   }
 
@@ -398,6 +401,7 @@ class _HomeDashboardState extends State<_HomeDashboard>
     }
 
     try {
+      unawaited(AppMenuConfigService.fetchRemoteConfig());
       await _loadUserProfile();
       await _fetchStats(
         scope: _activityScope,
@@ -660,23 +664,42 @@ class _HomeDashboardState extends State<_HomeDashboard>
           ),
           const SizedBox(height: 12),
           LayoutBuilder(
-            builder: (context, constraints) {
+            builder: (_, constraints) {
               final isNarrow = constraints.maxWidth < 320;
-              return MediaQuery.removePadding(
-                context: context,
-                removeTop: true,
-                removeBottom: true,
-                child: GridView.count(
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  padding: EdgeInsets.zero,
-                  crossAxisCount: 2,
-                  crossAxisSpacing: 12,
-                  mainAxisSpacing: 12,
-                  childAspectRatio: isNarrow ? 0.96 : 1.02,
-                  children: [
-                  _buildGlassMenuCard(
-                    0,
+              return ValueListenableBuilder<Map<String, bool>>(
+                valueListenable: AppMenuConfigService.visibility,
+                builder: (_, menuConfig, __) {
+                  final List<Widget> visibleMenuCards = [];
+
+                  void addCardIfVisible(
+                    String key,
+                    String title,
+                    String subtitle,
+                    IconData icon,
+                    Color iconColor,
+                    VoidCallback? onTap, {
+                    String? badgeText,
+                    Color? badgeColor,
+                    bool animateIcon = false,
+                  }) {
+                    if (menuConfig[key] != true) return;
+                    visibleMenuCards.add(
+                      _buildGlassMenuCard(
+                        visibleMenuCards.length,
+                        title,
+                        subtitle,
+                        icon,
+                        iconColor,
+                        onTap,
+                        badgeText: badgeText,
+                        badgeColor: badgeColor,
+                        animateIcon: animateIcon,
+                      ),
+                    );
+                  }
+
+                  addCardIfVisible(
+                    'lead_checkin',
                     'Lead&Checkin',
                     'ลีด&เช็คอิน',
                     Icons.add_circle_outline_rounded,
@@ -703,9 +726,9 @@ class _HomeDashboardState extends State<_HomeDashboard>
                     badgeColor: _isAdmin
                         ? null
                         : (_isCheckedInToday ? kLimeGreen : Colors.amberAccent),
-                  ),
-                  _buildGlassMenuCard(
-                    1,
+                  );
+                  addCardIfVisible(
+                    'price_check',
                     'Price Check',
                     'เช็คราคาสินค้า',
                     Icons.price_check_rounded,
@@ -716,9 +739,9 @@ class _HomeDashboardState extends State<_HomeDashboard>
                         builder: (context) => const PriceCheckScreen(),
                       ),
                     ),
-                  ),
-                  _buildGlassMenuCard(
-                    2,
+                  );
+                  addCardIfVisible(
+                    'stock_management',
                     'Stock Management',
                     'เช็คสต็อกสินค้า',
                     Icons.inventory_2_rounded,
@@ -729,9 +752,9 @@ class _HomeDashboardState extends State<_HomeDashboard>
                         builder: (context) => const StockManagementPage(),
                       ),
                     ),
-                  ),
-                  _buildGlassMenuCard(
-                    3,
+                  );
+                  addCardIfVisible(
+                    'pi_records',
                     'PI Records',
                     'รายการสั่งซื้อ PI',
                     Icons.receipt_long_rounded,
@@ -742,9 +765,9 @@ class _HomeDashboardState extends State<_HomeDashboard>
                         builder: (context) => const PiRecordsPage(),
                       ),
                     ),
-                  ),
-                  _buildGlassMenuCard(
-                    4,
+                  );
+                  addCardIfVisible(
+                    'pool_project',
                     'Pool Project',
                     'โปรเจกต์ทั้งหมด',
                     Icons.workspaces_rounded,
@@ -757,9 +780,10 @@ class _HomeDashboardState extends State<_HomeDashboard>
                     ),
                     badgeText: _hasPoolOrders ? 'POOL' : null,
                     badgeColor: Colors.cyanAccent,
-                  ),
-                  _buildGlassMenuCard(
-                    5,
+                    animateIcon: true,
+                  );
+                  addCardIfVisible(
+                    'tracking',
                     'เช็คการขนส่ง',
                     'ติดตามสถานะ',
                     Icons.local_shipping_rounded,
@@ -770,9 +794,9 @@ class _HomeDashboardState extends State<_HomeDashboard>
                         builder: (context) => const TrackingScreen(),
                       ),
                     ),
-                  ),
-                  _buildGlassMenuCard(
-                    6,
+                  );
+                  addCardIfVisible(
+                    'ai_expert',
                     'AI Expert',
                     'AIผู้เชี่ยวชาญ',
                     Icons.auto_awesome_rounded,
@@ -783,9 +807,9 @@ class _HomeDashboardState extends State<_HomeDashboard>
                         builder: (_) => const AiChatHubScreen(),
                       ),
                     ),
-                  ),
-                  _buildGlassMenuCard(
-                    7,
+                  );
+                  addCardIfVisible(
+                    'ai_search',
                     'AI Search',
                     'ค้นหารูปด้วยAI',
                     Icons.image_search_rounded,
@@ -794,12 +818,27 @@ class _HomeDashboardState extends State<_HomeDashboard>
                       context,
                       MaterialPageRoute(builder: (_) => const AiSearchScreen()),
                     ),
-                  ),
-                ],
-              ),
-            );
-          },
-        ),
+                  );
+
+                  return MediaQuery.removePadding(
+                    context: context,
+                    removeTop: true,
+                    removeBottom: true,
+                    child: GridView.count(
+                      shrinkWrap: true,
+                      physics: const NeverScrollableScrollPhysics(),
+                      padding: EdgeInsets.zero,
+                      crossAxisCount: 2,
+                      crossAxisSpacing: 12,
+                      mainAxisSpacing: 12,
+                      childAspectRatio: isNarrow ? 0.96 : 1.02,
+                      children: visibleMenuCards,
+                    ),
+                  );
+                },
+              );
+            },
+          ),
           const SizedBox(height: 40),
         ],
       ),
@@ -1321,6 +1360,7 @@ class _HomeDashboardState extends State<_HomeDashboard>
     VoidCallback? onTap, {
     String? badgeText,
     Color? badgeColor,
+    bool animateIcon = false,
   }) {
     final animation = CurvedAnimation(
       parent: _controller,
@@ -1362,7 +1402,7 @@ class _HomeDashboardState extends State<_HomeDashboard>
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      if (index == 4)
+                      if (animateIcon)
                         AnimatedBuilder(
                           animation: _livePulseController,
                           builder: (context, _) {

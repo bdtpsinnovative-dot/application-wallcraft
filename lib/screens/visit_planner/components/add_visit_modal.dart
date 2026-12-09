@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:dropdown_search/dropdown_search.dart';
 import '../../../services/api_service.dart';
 import '../../../constants.dart';
+import '../../../widgets/add_company_dialog.dart';
 import 'custom_calendar_dialog.dart';
 
 const Color kCardDark = Color(0xFF1C1C1E);
@@ -36,6 +37,7 @@ class AddVisitModal extends StatefulWidget {
 class _AddVisitModalState extends State<AddVisitModal> {
   bool _isLoading = true;
   bool _isLoadingPipeline = false;
+  int _pipelineRequestSeq = 0;
   bool _isReadOnly = false;
   bool _isSaving = false;
 
@@ -109,7 +111,7 @@ class _AddVisitModalState extends State<AddVisitModal> {
     try {
       final targetUserId = widget.isAdmin ? _selectedAssignToUserId : null;
       final responses = await Future.wait([
-        ApiService.getPipeline(userId: targetUserId),
+        ApiService.getPipeline(userId: targetUserId, mode: 'visit_plan'),
         ApiService.get(
           Uri.parse('${AppConfig.baseUrl}/orders'),
         ), // 🟢 ดึง project_types, product_categories และ initial projects รวดเดียว
@@ -402,9 +404,14 @@ class _AddVisitModalState extends State<AddVisitModal> {
   }
 
   Future<void> _fetchPipelineForUser(String? userId) async {
+    final int reqSeq = ++_pipelineRequestSeq;
     setState(() => _isLoadingPipeline = true);
     try {
-      final res = await ApiService.getPipeline(userId: userId);
+      final res = await ApiService.getPipeline(
+        userId: userId,
+        mode: 'visit_plan',
+      );
+      if (!mounted || reqSeq != _pipelineRequestSeq) return;
       if (res.statusCode == 200) {
         var decoded = jsonDecode(res.body);
         _pipelineData = decoded is List ? decoded : (decoded['pipeline'] ?? []);
@@ -412,63 +419,49 @@ class _AddVisitModalState extends State<AddVisitModal> {
     } catch (e) {
       debugPrint("Error fetching pipeline for user: $e");
     } finally {
-      if (mounted) {
+      if (mounted && reqSeq == _pipelineRequestSeq) {
         setState(() => _isLoadingPipeline = false);
       }
     }
   }
 
+  bool _matchesCompactFilter(String value, String lowerFilter, String compactFilter) {
+    if (lowerFilter.isEmpty) return true;
+    final lowerVal = value.toLowerCase();
+    if (lowerVal.contains(lowerFilter)) return true;
+    if (compactFilter.length >= 2) {
+      final compactVal = lowerVal.replaceAll(RegExp(r'[\s\-_.,()&/]+'), '');
+      if (compactVal.contains(compactFilter)) return true;
+    }
+    return false;
+  }
+
   // Helper to merge pipeline and search companies for DropdownSearch
   Future<List<dynamic>> _getCompanyOptions(String filter) async {
-    // 🌟 ถ้าระบบกำลังโหลด Pipeline ของเซลส์คนใหม่อยู่ ให้รอก่อนเปิดรายการ
+    // รอให้ Pipeline ของเซลที่เลือกโหลดเสร็จก่อนเปิดรายการ
     while (_isLoadingPipeline) {
       await Future.delayed(const Duration(milliseconds: 100));
     }
 
     final lowerFilter = filter.toLowerCase();
+    final compactFilter = lowerFilter.replaceAll(RegExp(r'[\s\-_.,()&/]+'), '');
 
-    // Convert Pipeline to uniform company object with an indicator flag
     final pipelineIds = <String>{};
     final List<dynamic> options = [];
 
     for (var p in _pipelineData) {
       if (p['company'] == null) continue;
 
-      final isMine = p['is_mine'] == true;
-      final isTeam = p['is_team'] == true;
-      final isGlobal = p['is_global'] == true;
-      int projectCount = 0;
-
-      if (p['projects'] != null) {
-        for (var proj in p['projects']) {
-          final pName = (proj['project_name'] ?? '').toString().trim();
-          if (pName.isEmpty ||
-              pName == '-' ||
-              pName.contains('ไม่ระบุโครงการ') ||
-              pName.contains('ไม่มีการระบุโครงการ')) {
-            continue;
-          }
-          projectCount++;
-        }
-      }
-
       final cId = p['company']['id'].toString();
       pipelineIds.add(cId);
       final name = p['company']['name']?.toString() ?? '';
-      if (name.toLowerCase().contains(lowerFilter)) {
-        // API จัดลำดับตามประวัติไว้แล้ว: ของตนเอง -> ทีม -> ทั่วระบบ
-        // ห้ามกรองรายการทีม/ทั่วระบบออก เพราะพนักงานใหม่จะไม่มีรายการแนะนำ
-        // เหลืออยู่เลย
-        final source = isMine
-            ? 'mine'
-            : (isTeam ? 'team' : (isGlobal ? 'global' : 'system'));
+      if (_matchesCompactFilter(name, lowerFilter, compactFilter)) {
         options.add({
           'id': cId,
           'name': name,
           'isPipeline': true,
-          'pipelineSource': source,
-          'projectCount': projectCount,
-          'projects': p['projects'] ?? [], // Pipeline projects
+          'needsFollowup': p['needs_followup'] == true,
+          'projects': p['projects'] ?? [],
         });
       }
     }
@@ -538,42 +531,32 @@ class _AddVisitModalState extends State<AddVisitModal> {
   // Helper to merge company history and API search projects
   Future<List<dynamic>> _getProjectOptions(String filter) async {
     final lowerFilter = filter.toLowerCase();
+    final compactFilter = lowerFilter.replaceAll(RegExp(r'[\s\-_.,()&/]+'), '');
 
     final List<dynamic> options = [];
-    final List<dynamic> mineOptions = [];
-    final List<dynamic> othersOptions = [];
-    final List<dynamic> unusedOptions = [];
+    final List<dynamic> historyOptions = [];
     final pipelineProjIds = <String>{};
 
-    // This endpoint is used only by the new visit-plan form. It checks the
-    // selected salesperson's history for the selected company.
+    // ดึงประวัติโครงการเฉพาะของเซลและบริษัทที่เลือก (เรียงตาม Smart Score จาก Backend แล้ว)
     var companyProjects = await _getCompanyProjectHistory();
     if (companyProjects.isEmpty && _selectedCompany?['isPipeline'] == true) {
       companyProjects = List<dynamic>.from(_selectedCompany!['projects'] ?? []);
     }
 
-    // Put previously used projects into the starred group first.
     for (var p in companyProjects) {
       final pId = p['id'].toString();
       pipelineProjIds.add(pId);
       final name = p['project_name']?.toString() ?? '';
-      if (name.toLowerCase().contains(lowerFilter)) {
-        final projData = {
+      if (_matchesCompactFilter(name, lowerFilter, compactFilter)) {
+        historyOptions.add({
           'id': pId,
           'project_name': name,
           'isPipeline': true,
           'isMine': p['is_mine'] == true,
-          'isTeam': p['is_team'] == true,
-          'isGlobal': p['is_global'] == true,
-          'usageCount': (p['count'] as num?)?.toInt() ?? 0,
+          'needsFollowup': p['needs_followup'] == true,
           'project_type_id': p['project_type_id'],
           'product_category_id': p['product_category_id'],
-        };
-        if (p['is_mine'] == true) {
-          mineOptions.add(projData);
-        } else {
-          othersOptions.add(projData);
-        }
+        });
       }
     }
 
@@ -593,6 +576,7 @@ class _AddVisitModalState extends State<AddVisitModal> {
               'id': pId,
               'project_name': p['project_name']?.toString() ?? '',
               'isPipeline': false,
+              'needsFollowup': false,
               'project_type_id': p['project_type_id'],
               'product_category_id': p['product_category_id'],
             });
@@ -603,12 +587,9 @@ class _AddVisitModalState extends State<AddVisitModal> {
       debugPrint("Error fetching projects search: $e");
     }
 
-    // Starred projects first, then other company projects, then general search.
     final orderedOptions = <dynamic>[
-      ...mineOptions,
-      ...othersOptions,
+      ...historyOptions,
       ...options,
-      ...unusedOptions,
     ];
 
     // Include the initial project if not present
@@ -641,11 +622,12 @@ class _AddVisitModalState extends State<AddVisitModal> {
         body: jsonEncode({'name': name, 'customer_type_id': customerTypeId}),
       );
       if (response.statusCode == 200 || response.statusCode == 201) {
-        final company = jsonDecode(response.body);
+        final company = Map<String, dynamic>.from(jsonDecode(response.body));
+        final alreadyExists = company['already_exists'] == true;
         if (!mounted) return;
         setState(() {
           _selectedCompany = {
-            ...Map<String, dynamic>.from(company),
+            ...company,
             'isPipeline': false,
           };
           _selectedProject = null;
@@ -653,8 +635,12 @@ class _AddVisitModalState extends State<AddVisitModal> {
           _companyProjectHistory = [];
         });
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('เพิ่มบริษัทสำเร็จ'),
+          SnackBar(
+            content: Text(
+              alreadyExists
+                  ? 'พบบริษัทนี้ในระบบแล้ว เลือกให้อัตโนมัติ'
+                  : 'เพิ่มบริษัทสำเร็จ',
+            ),
             backgroundColor: Colors.green,
           ),
         );
@@ -707,105 +693,34 @@ class _AddVisitModalState extends State<AddVisitModal> {
     );
   }
 
-  void _showAddCompanyDialog() {
-    final companyNameCtrl = TextEditingController();
-    String? selectedTypeId;
-    String? customerTypeError;
-    showDialog(
+  Future<void> _showAddCompanyDialog() async {
+    final result = await showAddCompanyDialog(
       context: context,
-      builder: (dialogContext) => StatefulBuilder(
-        builder: (context, setDialogState) => AlertDialog(
-          backgroundColor: kCardDark,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(20),
-          ),
-          title: const Text(
-            'เพิ่มบริษัทใหม่',
-            style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
-          ),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              DropdownButtonFormField<String>(
-                value: selectedTypeId,
-                isExpanded: true,
-                decoration: _dialogInputDecoration('เลือกประเภทลูกค้า *'),
-                dropdownColor: kCardDark,
-                style: const TextStyle(color: Colors.white),
-                items: _customerTypes
-                    .map(
-                      (item) => DropdownMenuItem<String>(
-                        value: item['id'].toString(),
-                        child: Text(
-                          item['name']?.toString() ?? '',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(color: Colors.white),
-                        ),
-                      ),
-                    )
-                    .toList(),
-                onChanged: (value) => setDialogState(() {
-                  selectedTypeId = value;
-                  customerTypeError = null;
-                }),
-              ),
-              if (customerTypeError != null) ...[
-                const SizedBox(height: 6),
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: Text(
-                    customerTypeError!,
-                    style: const TextStyle(
-                      color: Colors.redAccent,
-                      fontSize: 12,
-                    ),
-                  ),
-                ),
-              ],
-              const SizedBox(height: 16),
-              TextField(
-                controller: companyNameCtrl,
-                autofocus: true,
-                style: const TextStyle(color: Colors.white),
-                decoration: _dialogInputDecoration('ชื่อบริษัท *'),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext),
-              child: const Text(
-                'ยกเลิก',
-                style: TextStyle(color: Colors.white54),
-              ),
-            ),
-            TextButton(
-              onPressed: () {
-                if (selectedTypeId == null) {
-                  setDialogState(
-                    () =>
-                        customerTypeError = 'กรุณาเลือกประเภทลูกค้าก่อนบันทึก',
-                  );
-                  return;
-                }
-                final name = companyNameCtrl.text.trim();
-                if (name.isEmpty) return;
-                Navigator.pop(dialogContext);
-                _addNewCompany(name, selectedTypeId);
-              },
-              child: const Text(
-                'บันทึก',
-                style: TextStyle(
-                  color: kLimeGreen,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
+      customerTypes: _customerTypes,
     );
+    if (result == null || !mounted) return;
+
+    if (result.isExisting) {
+      final existing = Map<String, dynamic>.from(result.existingCompany!);
+      setState(() {
+        _selectedCompany = {
+          ...existing,
+          'isPipeline': false,
+        };
+        _selectedProject = null;
+        _projectHistoryKey = null;
+        _companyProjectHistory = [];
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('เลือกบริษัทที่มีอยู่แล้ว: ${existing['name']}'),
+          backgroundColor: Colors.green,
+        ),
+      );
+      return;
+    }
+
+    await _addNewCompany(result.newName!, result.customerTypeId);
   }
 
   void _showAddProjectDialog() {
@@ -1146,21 +1061,49 @@ class _AddVisitModalState extends State<AddVisitModal> {
                                         _selectedAssignToUserId = v;
                                         _selectedCompany = null;
                                         _selectedProject = null;
+                                        _companyProjectHistory = [];
+                                        _projectHistoryKey = null;
+                                        _selectedProjectType = null;
+                                        _selectedCategory = null;
                                       });
-                                      // 🚀 ดึง Pipeline บริษัทและโครงการของเซลส์คนนั้นมาเตรียมไว้ทันที
+                                      // ดึง Pipeline บริษัทของเซลที่เลือกใหม่ทันที (โหมดแผนงาน)
                                       _fetchPipelineForUser(v);
                                     },
                             ),
                             const SizedBox(height: 16),
                           ],
                           // --- Company ---
-                          const Text(
-                            "บริษัท *",
-                            style: TextStyle(
-                              color: Colors.white70,
-                              fontSize: 13,
-                              fontWeight: FontWeight.bold,
-                            ),
+                          Row(
+                            children: [
+                              const Text(
+                                "บริษัท *",
+                                style: TextStyle(
+                                  color: Colors.white70,
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                              if (_isLoadingPipeline) ...[
+                                const SizedBox(width: 8),
+                                const SizedBox(
+                                  width: 12,
+                                  height: 12,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 1.8,
+                                    color: kLimeGreen,
+                                  ),
+                                ),
+                                const SizedBox(width: 6),
+                                const Text(
+                                  "กำลังปรับอันดับตามเซล...",
+                                  style: TextStyle(
+                                    color: kLimeGreen,
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w500,
+                                  ),
+                                ),
+                              ],
+                            ],
                           ),
                           const SizedBox(height: 8),
                           Row(
@@ -1225,124 +1168,75 @@ class _AddVisitModalState extends State<AddVisitModal> {
                                       ),
                                     ),
                                     itemBuilder: (context, item, isSelected, isFocused) {
-                                      final isPipe = item['isPipeline'] == true;
-                                      final projCount =
-                                          (item['projectCount'] as int?) ?? 0;
-                                      final source = item['pipelineSource']
-                                          ?.toString();
-                                      final sourceColor = source == 'mine'
-                                          ? kLimeGreen
-                                          : source == 'team'
-                                          ? Colors.lightBlueAccent
-                                          : Colors.amber;
-                                      final sourceIcon = source == 'mine'
-                                          ? Icons.person_outline
-                                          : source == 'team'
-                                          ? Icons.groups_outlined
-                                          : Icons.auto_awesome_outlined;
-                                      final sourceDescription = source == 'mine'
-                                          ? 'ประวัติของคุณ'
-                                          : source == 'team'
-                                          ? 'ประวัติทีม'
-                                          : 'รายการแนะนำ';
+                                      final bool isPipe = item['isPipeline'] == true;
+                                      final bool needsFollowup =
+                                          item['needsFollowup'] == true;
                                       return Container(
                                         padding: const EdgeInsets.symmetric(
-                                          horizontal: 16,
-                                          vertical: 12,
+                                          horizontal: 14,
+                                          vertical: 11,
                                         ),
                                         decoration: BoxDecoration(
                                           border: Border(
                                             bottom: BorderSide(
-                                              color: Colors.white.withOpacity(
-                                                0.05,
+                                              color: Colors.white.withValues(
+                                                alpha: 0.05,
                                               ),
                                             ),
                                           ),
                                           color: isSelected
-                                              ? kLimeGreen.withOpacity(0.1)
+                                              ? kLimeGreen.withValues(alpha: 0.1)
                                               : Colors.transparent,
                                         ),
                                         child: Row(
                                           children: [
+                                            Icon(
+                                              Icons.business_outlined,
+                                              color: isSelected
+                                                  ? kLimeGreen
+                                                  : Colors.white38,
+                                              size: 16,
+                                            ),
+                                            const SizedBox(width: 8),
                                             Expanded(
                                               child: Text(
                                                 item['name'] ?? '',
+                                                maxLines: 2,
+                                                overflow: TextOverflow.ellipsis,
                                                 style: TextStyle(
                                                   color: isSelected
                                                       ? kLimeGreen
-                                                      : (isPipe
-                                                            ? Colors.amber[100]
-                                                            : Colors.white),
+                                                      : Colors.white,
                                                   fontWeight: isPipe
-                                                      ? FontWeight.bold
+                                                      ? FontWeight.w600
                                                       : FontWeight.normal,
                                                   fontSize: 13,
                                                 ),
                                               ),
                                             ),
-                                            if (isPipe) ...[
-                                              Semantics(
-                                                label: sourceDescription,
-                                                child: Container(
-                                                  padding:
-                                                      const EdgeInsets.symmetric(
-                                                        horizontal: 6,
-                                                        vertical: 2,
-                                                      ),
-                                                  decoration: BoxDecoration(
-                                                    color: sourceColor
-                                                        .withOpacity(0.15),
-                                                    borderRadius:
-                                                        BorderRadius.circular(
-                                                          4,
-                                                        ),
-                                                  ),
-                                                  child: Icon(
-                                                    sourceIcon,
-                                                    color: sourceColor,
-                                                    size: 15,
+                                            if (needsFollowup) ...[
+                                              const SizedBox(width: 8),
+                                              Container(
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                      horizontal: 6,
+                                                      vertical: 2,
+                                                    ),
+                                                decoration: BoxDecoration(
+                                                  color: Colors.orangeAccent
+                                                      .withValues(alpha: 0.16),
+                                                  borderRadius:
+                                                      BorderRadius.circular(5),
+                                                ),
+                                                child: const Text(
+                                                  'นัดติดตาม',
+                                                  style: TextStyle(
+                                                    color: Colors.orangeAccent,
+                                                    fontSize: 9.5,
+                                                    fontWeight: FontWeight.bold,
                                                   ),
                                                 ),
                                               ),
-                                              if (projCount > 0) ...[
-                                                const SizedBox(width: 6),
-                                                Container(
-                                                  padding:
-                                                      const EdgeInsets.symmetric(
-                                                        horizontal: 6,
-                                                        vertical: 2,
-                                                      ),
-                                                  decoration: BoxDecoration(
-                                                    color: Colors.white
-                                                        .withOpacity(0.08),
-                                                    borderRadius:
-                                                        BorderRadius.circular(
-                                                          4,
-                                                        ),
-                                                  ),
-                                                  child: Row(
-                                                    mainAxisSize:
-                                                        MainAxisSize.min,
-                                                    children: [
-                                                      const Icon(
-                                                        Icons.folder_outlined,
-                                                        color: Colors.white70,
-                                                        size: 13,
-                                                      ),
-                                                      const SizedBox(width: 3),
-                                                      Text(
-                                                        '$projCount',
-                                                        style: const TextStyle(
-                                                          color: Colors.white70,
-                                                          fontSize: 10,
-                                                          fontWeight:
-                                                              FontWeight.bold,
-                                                        ),
-                                                      ),
-                                                    ],
-                                                  ),
-                                                ),
-                                              ],
                                             ],
                                           ],
                                         ),
@@ -1426,36 +1320,28 @@ class _AddVisitModalState extends State<AddVisitModal> {
                                     ),
                                     itemBuilder:
                                         (context, item, isSelected, isFocused) {
-                                          final isMine = item['isMine'] == true;
-                                          final isTeam = item['isTeam'] == true;
-                                          final isPipe =
+                                          final bool isMine =
+                                              item['isMine'] == true;
+                                          final bool isPipe =
                                               item['isPipeline'] == true;
-                                          final usageCount =
-                                              (item['usageCount'] as int?) ?? 0;
-                                          final sourceColor = isMine
-                                              ? kLimeGreen
-                                              : isTeam
-                                              ? Colors.lightBlueAccent
-                                              : Colors.amber;
-                                          final sourceIcon = isMine
-                                              ? Icons.person_outline
-                                              : isTeam
-                                              ? Icons.groups_outlined
-                                              : Icons.auto_awesome_outlined;
+                                          final bool needsFollowup =
+                                              item['needsFollowup'] == true;
                                           return Container(
                                             padding: const EdgeInsets.symmetric(
-                                              horizontal: 16,
-                                              vertical: 12,
+                                              horizontal: 14,
+                                              vertical: 11,
                                             ),
                                             decoration: BoxDecoration(
                                               border: Border(
                                                 bottom: BorderSide(
                                                   color: Colors.white
-                                                      .withOpacity(0.05),
+                                                      .withValues(alpha: 0.05),
                                                 ),
                                               ),
                                               color: isSelected
-                                                  ? kLimeGreen.withOpacity(0.1)
+                                                  ? kLimeGreen.withValues(
+                                                      alpha: 0.1,
+                                                    )
                                                   : Colors.transparent,
                                             ),
                                             child: Row(
@@ -1463,7 +1349,7 @@ class _AddVisitModalState extends State<AddVisitModal> {
                                                   MainAxisAlignment
                                                       .spaceBetween,
                                               crossAxisAlignment:
-                                                  CrossAxisAlignment.start,
+                                                  CrossAxisAlignment.center,
                                               children: [
                                                 Expanded(
                                                   child: Text(
@@ -1471,38 +1357,46 @@ class _AddVisitModalState extends State<AddVisitModal> {
                                                     style: TextStyle(
                                                       color: isSelected
                                                           ? kLimeGreen
-                                                          : Colors.white,
+                                                          : (isPipe
+                                                                ? Colors.white
+                                                                : Colors.white70),
+                                                      fontWeight: isMine
+                                                          ? FontWeight.w600
+                                                          : FontWeight.normal,
+                                                      fontSize: 13,
                                                     ),
                                                     maxLines: 2,
                                                     overflow:
                                                         TextOverflow.ellipsis,
                                                   ),
                                                 ),
-                                                if (isPipe) ...[
+                                                if (needsFollowup) ...[
                                                   const SizedBox(width: 8),
-                                                  Icon(
-                                                    sourceIcon,
-                                                    color: sourceColor,
-                                                    size: 16,
-                                                  ),
-                                                  if (usageCount > 0) ...[
-                                                    const SizedBox(width: 5),
-                                                    const Icon(
-                                                      Icons.history_rounded,
-                                                      color: Colors.white54,
-                                                      size: 14,
+                                                  Container(
+                                                    padding:
+                                                        const EdgeInsets.symmetric(
+                                                          horizontal: 6,
+                                                          vertical: 2,
+                                                        ),
+                                                    decoration: BoxDecoration(
+                                                      color: Colors.orangeAccent
+                                                          .withValues(alpha: 0.16),
+                                                      borderRadius:
+                                                          BorderRadius.circular(
+                                                            5,
+                                                          ),
                                                     ),
-                                                    const SizedBox(width: 2),
-                                                    Text(
-                                                      '$usageCount',
-                                                      style: const TextStyle(
-                                                        color: Colors.white70,
-                                                        fontSize: 11,
+                                                    child: const Text(
+                                                      'ติดตามต่อ',
+                                                      style: TextStyle(
+                                                        color:
+                                                            Colors.orangeAccent,
+                                                        fontSize: 9.5,
                                                         fontWeight:
                                                             FontWeight.bold,
                                                       ),
                                                     ),
-                                                  ],
+                                                  ),
                                                 ],
                                               ],
                                             ),

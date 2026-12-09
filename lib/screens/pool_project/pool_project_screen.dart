@@ -45,8 +45,12 @@ class _PoolProjectScreenState extends State<PoolProjectScreen> {
   List<String> _availableProjectTypes = [];
 
   String _searchQuery = '';
-  String _selectedDateRange = ''; 
-  bool _selectedIsImportant = false; 
+  String _selectedDateRange = '';
+  bool _selectedIsImportant = false;
+  final TextEditingController _searchCtrl = TextEditingController();
+  Timer? _searchDebounce;
+  bool _isSearching = false;
+  int _fetchSeq = 0;
   
   final List<String> _dateRanges = ['7 วันล่าสุด', '14 วันล่าสุด', '30 วันล่าสุด'];
   final List<String> _areaRanges = ['น้อยกว่า 50 sq.m.', '50 - 200 sq.m.', '201 - 500 sq.m.', 'มากกว่า 500 sq.m.'];
@@ -71,6 +75,25 @@ class _PoolProjectScreenState extends State<PoolProjectScreen> {
         _fetchProjects(isRefresh: true, isSilent: true);
       });
     }
+  }
+
+  @override
+  void dispose() {
+    _searchDebounce?.cancel();
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
+  void _onSearchChanged(String value) {
+    _searchDebounce?.cancel();
+    final trimmed = value.trim();
+    setState(() {
+      _searchQuery = trimmed;
+      _isSearching = true;
+    });
+    _searchDebounce = Timer(const Duration(milliseconds: 350), () {
+      _fetchProjects(isRefresh: true, isSilent: true);
+    });
   }
 
   Future<void> _fetchFilterOptions() async {
@@ -126,14 +149,15 @@ class _PoolProjectScreenState extends State<PoolProjectScreen> {
   }
 
   Future<void> _fetchProjects({bool isRefresh = false, bool isSilent = false, int? customLimit}) async {
+    final int seq = ++_fetchSeq;
     if (isRefresh) {
-      setState(() { 
+      setState(() {
         if (!isSilent && _groupedOrders.isEmpty) {
-          _isLoading = true; 
+          _isLoading = true;
         }
-        _currentPage = 1; 
-        _errorMessage = null; 
-        _hasMoreData = true; 
+        _currentPage = 1;
+        _errorMessage = null;
+        _hasMoreData = true;
       });
     } else {
       setState(() => _isLoadingMore = true);
@@ -156,30 +180,31 @@ class _PoolProjectScreenState extends State<PoolProjectScreen> {
       if (_selectedIsImportant) queryParams['isImportant'] = 'true';
 
       final url = Uri.parse('${AppConfig.baseUrl}/poolprojects').replace(queryParameters: queryParams);
-      
+
       final response = await ApiService.get(url).timeout(const Duration(seconds: 15));
+      if (!mounted || seq != _fetchSeq) return;
 
       if (response.statusCode == 200) {
         final result = jsonDecode(response.body);
         final List<dynamic> rawData = result['data'] ?? [];
 
         List<Map<String, dynamic>> currentList = isRefresh ? [] : List.from(_groupedOrders);
-        
+
         // 🌟 หัวใจสำคัญ: แตกข้อมูล แยก 1 โปรเจกต์ ให้เป็น 1 การ์ดเดี่ยวๆ
         for (var item in rawData) {
           final orderInfo = item['orders'];
           if (orderInfo == null) continue;
 
           final projectList = item['order_item_projects'] as List<dynamic>? ?? [];
-          
+
           for (var p in projectList) {
             // สร้างจำลองให้โครงสร้างเหมือนเดิม แต่ยัดไส้แค่โปรเจกต์เดียว
             currentList.add({
               'order_data': orderInfo,
               'order_items': [
                 {
-                  ...item, 
-                  'order_item_projects': [p], 
+                  ...item,
+                  'order_item_projects': [p],
                 }
               ]
             });
@@ -192,23 +217,27 @@ class _PoolProjectScreenState extends State<PoolProjectScreen> {
           if (_searchQuery.isEmpty && _selectedScope == 'all' && _selectedCategories.isEmpty && _selectedProjectTypes.isEmpty && customLimit == null) {
             _cachedGroupedOrders = List.from(_groupedOrders);
           }
-          
+
           // เช็คว่าถ้า API ส่งข้อมูลมาเต็ม limit แปลว่าน่าจะมีหน้าต่อไป
-          _hasMoreData = rawData.length == requestLimit; 
-          
-          _applyFilters(); 
+          _hasMoreData = rawData.length == requestLimit;
+
+          _applyFilters();
           _isLoading = false;
           _isLoadingMore = false;
+          _isSearching = false;
         });
       } else {
         throw Exception('Failed to load projects');
       }
     } on SocketException {
-      setState(() { _errorMessage = "ไม่มีการเชื่อมต่ออินเทอร์เน็ต"; _isLoading = false; _isLoadingMore = false; });
+      if (!mounted || seq != _fetchSeq) return;
+      setState(() { _errorMessage = "ไม่มีการเชื่อมต่ออินเทอร์เน็ต"; _isLoading = false; _isLoadingMore = false; _isSearching = false; });
     } on TimeoutException {
-      setState(() { _errorMessage = "เซิร์ฟเวอร์ตอบสนองช้าเกินไป"; _isLoading = false; _isLoadingMore = false; });
+      if (!mounted || seq != _fetchSeq) return;
+      setState(() { _errorMessage = "เซิร์ฟเวอร์ตอบสนองช้าเกินไป"; _isLoading = false; _isLoadingMore = false; _isSearching = false; });
     } catch (e) {
-      setState(() { _errorMessage = "เกิดข้อผิดพลาดในการโหลดข้อมูล"; _isLoading = false; _isLoadingMore = false; });
+      if (!mounted || seq != _fetchSeq) return;
+      setState(() { _errorMessage = "เกิดข้อผิดพลาดในการโหลดข้อมูล"; _isLoading = false; _isLoadingMore = false; _isSearching = false; });
     }
   }
 
@@ -243,8 +272,9 @@ class _PoolProjectScreenState extends State<PoolProjectScreen> {
             _selectedAreaRanges = newFilters['areaRanges'];
             _selectedProjectTypes = newFilters['projectTypes'];
             _selectedDateRange = newFilters['dateRange'];
-            _searchQuery = newFilters['searchQuery'];
-            _selectedIsImportant = newFilters['isImportant'] ?? false; 
+            _searchQuery = (newFilters['searchQuery'] ?? '').toString().trim();
+            _searchCtrl.text = _searchQuery;
+            _selectedIsImportant = newFilters['isImportant'] ?? false;
             _fetchProjects(isRefresh: true);
           });
         },
@@ -331,27 +361,12 @@ class _PoolProjectScreenState extends State<PoolProjectScreen> {
                           Positioned(top: 12, right: 12, child: Container(width: 8, height: 8, decoration: const BoxDecoration(color: Colors.redAccent, shape: BoxShape.circle)))
                       ],
                     ),
-                    IconButton(
-                      icon: const Icon(Icons.refresh_rounded, color: Colors.white),
-                      onPressed: () {
-                         setState(() {
-                            _selectedCategories.clear();
-                            _selectedSaleNames.clear();
-                            _selectedAreaRanges.clear();
-                            _selectedProjectTypes.clear();
-                            _selectedDateRange = ''; 
-                            _searchQuery = '';
-                            _selectedIsImportant = false; 
-                         });
-                         _fetchProjects(isRefresh: true);
-                      },
-                    ),
                   ],
                 ),
                 
                 SliverToBoxAdapter(
                   child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
                     child: Container(
                       padding: const EdgeInsets.all(4),
                       decoration: BoxDecoration(color: Colors.white.withOpacity(0.05), borderRadius: BorderRadius.circular(12)),
@@ -366,22 +381,78 @@ class _PoolProjectScreenState extends State<PoolProjectScreen> {
                   ),
                 ),
 
-                if (!_isLoading)
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(14, 0, 14, 8),
+                    child: TextField(
+                      controller: _searchCtrl,
+                      style: const TextStyle(color: Colors.white, fontSize: 13.5),
+                      textInputAction: TextInputAction.search,
+                      onChanged: _onSearchChanged,
+                      onSubmitted: (val) {
+                        _searchDebounce?.cancel();
+                        setState(() {
+                          _searchQuery = val.trim();
+                          _isSearching = true;
+                        });
+                        _fetchProjects(isRefresh: true, isSilent: true);
+                      },
+                      decoration: InputDecoration(
+                        hintText: "ค้นหา",
+                        hintStyle: TextStyle(color: Colors.grey[500], fontSize: 13),
+                        prefixIcon: const Icon(Icons.search_rounded, color: kNeonPurple, size: 20),
+                        suffixIcon: _isSearching
+                            ? const Padding(
+                                padding: EdgeInsets.all(12),
+                                child: SizedBox(
+                                  width: 16,
+                                  height: 16,
+                                  child: CircularProgressIndicator(strokeWidth: 2, color: kNeonPurple),
+                                ),
+                              )
+                            : (_searchCtrl.text.isNotEmpty
+                                ? IconButton(
+                                    icon: const Icon(Icons.close_rounded, color: Colors.white54, size: 18),
+                                    onPressed: () {
+                                      _searchDebounce?.cancel();
+                                      _searchCtrl.clear();
+                                      setState(() {
+                                        _searchQuery = '';
+                                        _isSearching = true;
+                                      });
+                                      _fetchProjects(isRefresh: true, isSilent: true);
+                                    },
+                                  )
+                                : null),
+                        filled: true,
+                        fillColor: kCardDark,
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                        enabledBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12),
+                          borderSide: BorderSide.none,
+                        ),
+                        focusedBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12),
+                          borderSide: const BorderSide(color: kNeonPurple, width: 1.2),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+
+                if (!_isLoading && hasActiveFilter)
                   SliverToBoxAdapter(
                     child: Padding(
-                      padding: const EdgeInsets.only(left: 24, right: 24, bottom: 12, top: 4),
+                      padding: const EdgeInsets.only(left: 14, right: 14, bottom: 8, top: 2),
                       child: Row(
                         children: [
-                          const Icon(Icons.info_outline_rounded, color: kPremiumGold, size: 16),
+                          const Icon(Icons.filter_alt_outlined, color: kPremiumGold, size: 15),
                           const SizedBox(width: 6),
                           Expanded(
                             child: Text(
-                              // 🌟 ไม่ต้องลูปนับแล้ว เพราะจำนวนในลิสต์ตอนนี้ = จำนวนโปรเจกต์เป๊ะๆ!
-                              hasActiveFilter 
-                                  ? "พบ ${_displayedOrders.length} โครงการ (จากตัวกรอง)" 
-                                  : "กำลังแสดง ${_groupedOrders.length} โครงการ",
-                              style: const TextStyle(color: kPremiumGold, fontSize: 13, fontWeight: FontWeight.w500)
-                            )
+                              "พบ ${_displayedOrders.length} โครงการ (จากตัวกรอง)",
+                              style: const TextStyle(color: kPremiumGold, fontSize: 12, fontWeight: FontWeight.w500),
+                            ),
                           ),
                           if (hasActiveFilter)
                             InkWell(
@@ -391,8 +462,10 @@ class _PoolProjectScreenState extends State<PoolProjectScreen> {
                                   _selectedSaleNames.clear();
                                   _selectedAreaRanges.clear();
                                   _selectedProjectTypes.clear();
-                                  _selectedDateRange = ''; 
+                                  _selectedDateRange = '';
                                   _searchQuery = '';
+                                  _searchCtrl.clear();
+                                  _isSearching = false;
                                   _selectedIsImportant = false;
                                   _applyFilters();
                                   _fetchProjects(isRefresh: true);
@@ -430,12 +503,12 @@ class _PoolProjectScreenState extends State<PoolProjectScreen> {
                   )
                 else
                   SliverPadding(
-                    padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
+                    padding: const EdgeInsets.fromLTRB(14, 0, 14, 20),
                     sliver: SliverList(
                       delegate: SliverChildBuilderDelegate(
                         (context, index) {
                           if (index == _displayedOrders.length) {
-                            if (!hasMoreData || hasActiveFilter) return const SizedBox(); 
+                            if (!hasMoreData) return const SizedBox();
                             
                             return Padding(
                               padding: const EdgeInsets.only(top: 20, bottom: 40),
@@ -470,7 +543,7 @@ class _PoolProjectScreenState extends State<PoolProjectScreen> {
                           );
                           
                         },
-                        childCount: _displayedOrders.length + (hasMoreData && !hasActiveFilter ? 1 : 0),
+                        childCount: _displayedOrders.length + (hasMoreData ? 1 : 0),
                       ),
                     ),
                   ),

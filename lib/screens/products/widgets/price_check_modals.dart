@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import '../../../utils/filter_packer.dart';
 
 const Color kCardDark = Color(0xFF1C1C1E);
 const Color kAccentColor = Color(0xFFC6A87C);
@@ -36,25 +35,25 @@ void showCategoryFilterModal({
                 borderRadius: BorderRadius.circular(10),
               ),
             ),
-            const SizedBox(height: 20),
+            const SizedBox(height: 14),
             const Text(
               "SELECT CATEGORY",
               style: TextStyle(
                 color: Colors.white,
-                fontSize: 14,
+                fontSize: 13.5,
                 fontWeight: FontWeight.bold,
-                letterSpacing: 1.5,
+                letterSpacing: 1.4,
               ),
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 12),
             const Divider(color: Colors.white10, height: 1),
 
             Expanded(
               child: ListView(
                 physics: const BouncingScrollPhysics(),
-                padding: const EdgeInsets.all(24),
+                padding: const EdgeInsets.fromLTRB(16, 14, 16, 18),
                 children: [
-                  // ปุ่ม "ทั้งหมด" ปรับให้มี Effect เวลากด
+                  // ปุ่ม "ทั้งหมด" ไร้ขอบ กระชับ
                   Material(
                     color: Colors.transparent,
                     child: InkWell(
@@ -62,24 +61,19 @@ void showCategoryFilterModal({
                         Navigator.pop(context);
                         onCategorySelected('ทั้งหมด');
                       },
-                      borderRadius: BorderRadius.circular(16),
-                      splashColor: Colors.white.withOpacity(0.1),
+                      borderRadius: BorderRadius.circular(12),
+                      splashColor: Colors.white.withValues(alpha: 0.1),
                       child: Container(
                         width: double.infinity,
                         padding: const EdgeInsets.symmetric(
-                          horizontal: 16,
-                          vertical: 14,
+                          horizontal: 14,
+                          vertical: 11,
                         ),
                         decoration: BoxDecoration(
                           color: selectedCategory == 'ทั้งหมด'
                               ? kAccentColor
-                              : Colors.transparent,
-                          borderRadius: BorderRadius.circular(16),
-                          border: Border.all(
-                            color: selectedCategory == 'ทั้งหมด'
-                                ? kAccentColor
-                                : Colors.white24,
-                          ),
+                              : kCardDark,
+                          borderRadius: BorderRadius.circular(12),
                         ),
                         child: Text(
                           "แสดงสินค้าทั้งหมด",
@@ -89,21 +83,25 @@ void showCategoryFilterModal({
                                 ? Colors.black
                                 : Colors.white,
                             fontWeight: FontWeight.bold,
-                            fontSize: 14,
+                            fontSize: 13.5,
                           ),
                         ),
                       ),
                     ),
                   ),
-                  const SizedBox(height: 32),
+                  const SizedBox(height: 18),
 
                   ...categoryGroups.entries.map((group) {
                     final isGroupSelected = selectedCategory == group.key;
+                    final sortedCategories = List<String>.from(group.value)
+                      ..sort(
+                        (a, b) => a.toLowerCase().compareTo(b.toLowerCase()),
+                      );
 
                     return Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        // 🌟 ปุ่มเลือกหมวดหมู่ใหญ่ที่ปรับปรุงใหม่ให้ดู "น่ากด"
+                        // ปุ่มเลือกหมวดหมู่ใหญ่ (ไร้ขอบ เรียบหรู)
                         Material(
                           color: Colors.transparent,
                           child: InkWell(
@@ -111,36 +109,17 @@ void showCategoryFilterModal({
                               Navigator.pop(context);
                               onCategorySelected(group.key);
                             },
-                            borderRadius: BorderRadius.circular(16),
-                            splashColor: kAccentColor.withOpacity(
-                              0.2,
-                            ), // แสงตอนกดเป็นสีทอง
+                            borderRadius: BorderRadius.circular(12),
+                            splashColor: kAccentColor.withValues(alpha: 0.18),
                             child: Container(
                               width: double.infinity,
                               padding: const EdgeInsets.symmetric(
-                                horizontal: 16,
-                                vertical: 14,
+                                horizontal: 12,
+                                vertical: 10,
                               ),
                               decoration: BoxDecoration(
-                                color: isGroupSelected
-                                    ? kAccentColor
-                                    : Colors.transparent,
-                                borderRadius: BorderRadius.circular(16),
-                                border: Border.all(
-                                  color: isGroupSelected
-                                      ? kAccentColor
-                                      : Colors.white.withOpacity(0.2),
-                                  width: 1.5,
-                                ),
-                                boxShadow: isGroupSelected
-                                    ? [
-                                        BoxShadow(
-                                          color: kAccentColor.withOpacity(0.3),
-                                          blurRadius: 10,
-                                          offset: const Offset(0, 4),
-                                        ),
-                                      ]
-                                    : [],
+                                color: isGroupSelected ? kAccentColor : kCardDark,
+                                borderRadius: BorderRadius.circular(12),
                               ),
                               child: Row(
                                 children: [
@@ -149,124 +128,103 @@ void showCategoryFilterModal({
                                     color: isGroupSelected
                                         ? Colors.black
                                         : Colors.white70,
-                                    size: 22,
+                                    size: 18,
                                   ),
-                                  const SizedBox(width: 12),
+                                  const SizedBox(width: 10),
                                   Text(
                                     "ดูทั้งหมดใน ${group.key}",
                                     style: TextStyle(
                                       color: isGroupSelected
                                           ? Colors.black
                                           : Colors.white,
-                                      fontSize: 14,
+                                      fontSize: 13,
                                       fontWeight: FontWeight.bold,
-                                      letterSpacing: 0.5,
+                                      letterSpacing: 0.4,
                                     ),
                                   ),
                                   const Spacer(),
-                                  // ไอคอนวงกลมบอกให้รู้ว่ากดได้
-                                  Container(
-                                    padding: const EdgeInsets.all(4),
-                                    decoration: BoxDecoration(
-                                      color: isGroupSelected
-                                          ? Colors.black26
-                                          : Colors.white.withOpacity(0.1),
-                                      shape: BoxShape.circle,
-                                    ),
-                                    child: Icon(
-                                      isGroupSelected
-                                          ? Icons.check_rounded
-                                          : Icons.keyboard_arrow_right_rounded,
-                                      color: isGroupSelected
-                                          ? Colors.black
-                                          : Colors.white70,
-                                      size: 16,
-                                    ),
+                                  Icon(
+                                    isGroupSelected
+                                        ? Icons.check_rounded
+                                        : Icons.keyboard_arrow_right_rounded,
+                                    color: isGroupSelected
+                                        ? Colors.black
+                                        : Colors.white38,
+                                    size: 18,
                                   ),
                                 ],
                               ),
                             ),
                           ),
                         ),
-                        const SizedBox(height: 16),
+                        const SizedBox(height: 8),
 
-                        // ป้ายกำกับ (Chip) หมวดย่อย - จัดเรียงแบบ Bin-Packing แน่นสวยเป็นระเบียบ
-                        Builder(
-                          builder: (context) {
-                            final screenWidth = MediaQuery.of(context).size.width;
-                            final availableWidth = (screenWidth - 48).clamp(260.0, 650.0);
-                            final packedCategories = packFilterItems<String>(
-                              items: group.value,
-                              labelExtractor: (s) => s,
-                              maxRowWidth: availableWidth,
-                            );
-
-                            return Wrap(
-                              spacing: 6,
-                              runSpacing: 6,
-                              children: packedCategories.map((colName) {
-                                final isSelected = selectedCategory == colName;
-                                return Material(
-                                  color: Colors.transparent,
-                                  child: InkWell(
-                                    onTap: () {
-                                      Navigator.pop(context);
-                                      onCategorySelected(colName);
-                                    },
-                                    borderRadius: BorderRadius.circular(14),
-                                    child: AnimatedContainer(
-                                      duration: const Duration(milliseconds: 200),
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 12,
-                                        vertical: 6,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: isSelected
-                                            ? kAccentColor
-                                            : Colors.white.withOpacity(0.05),
-                                        borderRadius: BorderRadius.circular(14),
-                                        border: Border.all(
-                                          color: isSelected
-                                              ? kAccentColor
-                                              : Colors.white.withOpacity(0.12),
-                                          width: 0.8,
+                        // จัดเรียงหมวดย่อย A–Z เป็นกริด 2 คอลัมน์เท่ากันทุกช่อง
+                        GridView.builder(
+                          shrinkWrap: true,
+                          physics: const NeverScrollableScrollPhysics(),
+                          itemCount: sortedCategories.length,
+                          gridDelegate:
+                              const SliverGridDelegateWithFixedCrossAxisCount(
+                                crossAxisCount: 2,
+                                crossAxisSpacing: 8,
+                                mainAxisSpacing: 8,
+                                childAspectRatio: 4.2,
+                              ),
+                          itemBuilder: (context, index) {
+                            final colName = sortedCategories[index];
+                            final isSelected = selectedCategory == colName;
+                            return Material(
+                              color: Colors.transparent,
+                              child: InkWell(
+                                onTap: () {
+                                  Navigator.pop(context);
+                                  onCategorySelected(colName);
+                                },
+                                borderRadius: BorderRadius.circular(10),
+                                child: Container(
+                                  alignment: Alignment.centerLeft,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: isSelected
+                                        ? kAccentColor
+                                        : Colors.white.withValues(alpha: 0.05),
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      Expanded(
+                                        child: Text(
+                                          colName,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            color: isSelected
+                                                ? Colors.black
+                                                : Colors.white70,
+                                            fontWeight: isSelected
+                                                ? FontWeight.bold
+                                                : FontWeight.w500,
+                                            fontSize: 12,
+                                          ),
                                         ),
                                       ),
-                                      child: Row(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          if (isSelected) ...[
-                                            const Icon(
-                                              Icons.check_rounded,
-                                              size: 13,
-                                              color: Colors.black,
-                                            ),
-                                            const SizedBox(width: 4),
-                                          ],
-                                          Text(
-                                            colName,
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: TextStyle(
-                                              color: isSelected
-                                                  ? Colors.black
-                                                  : Colors.white70,
-                                              fontWeight: isSelected
-                                                  ? FontWeight.bold
-                                                  : FontWeight.normal,
-                                              fontSize: 12.5,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
+                                      if (isSelected)
+                                        const Icon(
+                                          Icons.check_rounded,
+                                          size: 14,
+                                          color: Colors.black,
+                                        ),
+                                    ],
                                   ),
-                                );
-                              }).toList(),
+                                ),
+                              ),
                             );
                           },
                         ),
-                        const SizedBox(height: 36),
+                        const SizedBox(height: 18),
                       ],
                     );
                   }),
@@ -325,17 +283,17 @@ Future<void> showVariantDetailsModal({
             child: Column(
               children: [
                 Container(
-                  margin: const EdgeInsets.only(top: 12, bottom: 20),
-                  width: 45,
-                  height: 5,
+                  margin: const EdgeInsets.only(top: 10, bottom: 12),
+                  width: 40,
+                  height: 4,
                   decoration: BoxDecoration(
-                    color: Colors.white10,
+                    color: Colors.white12,
                     borderRadius: BorderRadius.circular(10),
                   ),
                 ),
 
                 Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 24),
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
                   child: Row(
                     children: [
                       Expanded(
@@ -346,17 +304,17 @@ Future<void> showVariantDetailsModal({
                               product['collection'].toString().toUpperCase(),
                               style: const TextStyle(
                                 color: kAccentColor,
-                                fontSize: 11,
+                                fontSize: 10,
                                 fontWeight: FontWeight.bold,
-                                letterSpacing: 2,
+                                letterSpacing: 1.5,
                               ),
                             ),
-                            const SizedBox(height: 4),
+                            const SizedBox(height: 2),
                             Text(
                               product['name'],
                               style: const TextStyle(
                                 color: Colors.white,
-                                fontSize: 22,
+                                fontSize: 19,
                                 fontWeight: FontWeight.bold,
                               ),
                             ),
@@ -367,22 +325,23 @@ Future<void> showVariantDetailsModal({
                         icon: const Icon(
                           Icons.close_rounded,
                           color: Colors.white38,
+                          size: 20,
                         ),
                         onPressed: () => Navigator.pop(context),
                       ),
                     ],
                   ),
                 ),
-                const SizedBox(height: 20),
+                const SizedBox(height: 12),
 
                 if (filterOptions.length > 1)
                   SizedBox(
-                    height: 38,
+                    height: 32,
                     child: ListView.separated(
-                      padding: const EdgeInsets.symmetric(horizontal: 24),
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
                       scrollDirection: Axis.horizontal,
                       itemCount: filterOptions.length,
-                      separatorBuilder: (_, __) => const SizedBox(width: 8),
+                      separatorBuilder: (_, __) => const SizedBox(width: 6),
                       itemBuilder: (context, index) {
                         bool isSelected =
                             selectedFilter == filterOptions[index];
@@ -392,13 +351,13 @@ Future<void> showVariantDetailsModal({
                           ),
                           child: AnimatedContainer(
                             duration: const Duration(milliseconds: 200),
-                            padding: const EdgeInsets.symmetric(horizontal: 18),
+                            padding: const EdgeInsets.symmetric(horizontal: 14),
                             alignment: Alignment.center,
                             decoration: BoxDecoration(
                               color: isSelected
                                   ? kAccentColor
-                                  : Colors.white.withOpacity(0.05),
-                              borderRadius: BorderRadius.circular(12),
+                                  : Colors.white.withValues(alpha: 0.06),
+                              borderRadius: BorderRadius.circular(10),
                             ),
                             child: Text(
                               filterOptions[index],
@@ -409,7 +368,7 @@ Future<void> showVariantDetailsModal({
                                 fontWeight: isSelected
                                     ? FontWeight.bold
                                     : FontWeight.normal,
-                                fontSize: 13,
+                                fontSize: 12,
                               ),
                             ),
                           ),
@@ -418,36 +377,33 @@ Future<void> showVariantDetailsModal({
                     ),
                   ),
 
-                const SizedBox(height: 20),
+                const SizedBox(height: 12),
                 const Divider(color: Colors.white10, height: 1),
 
                 Expanded(
                   child: ListView.separated(
-                    padding: const EdgeInsets.all(24),
+                    padding: const EdgeInsets.fromLTRB(14, 12, 14, 20),
                     physics: const BouncingScrollPhysics(),
                     itemCount: displayVariants.length,
-                    separatorBuilder: (_, __) => const SizedBox(height: 12),
+                    separatorBuilder: (_, __) => const SizedBox(height: 8),
                     itemBuilder: (context, index) {
                       final v = displayVariants[index];
                       final patternName =
                           v['pattern'] ?? v['color'] ?? 'Standard';
 
                       return Container(
-                        padding: const EdgeInsets.all(14),
+                        padding: const EdgeInsets.all(10),
                         decoration: BoxDecoration(
                           color: kCardDark,
-                          borderRadius: BorderRadius.circular(18),
-                          border: Border.all(
-                            color: Colors.white.withOpacity(0.05),
-                          ),
+                          borderRadius: BorderRadius.circular(14),
                         ),
                         child: Row(
                           children: [
                             ClipRRect(
-                              borderRadius: BorderRadius.circular(12),
+                              borderRadius: BorderRadius.circular(10),
                               child: Container(
-                                width: 65,
-                                height: 65,
+                                width: 58,
+                                height: 58,
                                 color: Colors.black38,
                                 child: (v['variant_image'] != null)
                                     ? Image.network(
@@ -460,7 +416,7 @@ Future<void> showVariantDetailsModal({
                                       ),
                               ),
                             ),
-                            const SizedBox(width: 16),
+                            const SizedBox(width: 12),
 
                             Expanded(
                               child: Column(
@@ -471,33 +427,34 @@ Future<void> showVariantDetailsModal({
                                     style: const TextStyle(
                                       color: Colors.white,
                                       fontWeight: FontWeight.bold,
-                                      fontSize: 16,
+                                      fontSize: 14.5,
                                     ),
                                   ),
-                                  const SizedBox(height: 4),
+                                  const SizedBox(height: 2),
                                   Text(
                                     "${v['film'] ?? ''}",
                                     style: TextStyle(
-                                      color: kAccentColor.withOpacity(0.8),
-                                      fontSize: 12,
+                                      color: kAccentColor.withValues(alpha: 0.85),
+                                      fontSize: 11,
                                     ),
                                   ),
                                   Text(
                                     "${v['thickness_mm']}mm | ${v['width_mm']}x${v['length_mm']}mm",
                                     style: TextStyle(
                                       color: Colors.grey[500],
-                                      fontSize: 12,
+                                      fontSize: 11,
                                     ),
                                   ),
                                 ],
                               ),
                             ),
 
+                            const SizedBox(width: 8),
                             Text(
                               "฿${formatPrice(v['price'])}",
                               style: const TextStyle(
                                 color: kAccentColor,
-                                fontSize: 18,
+                                fontSize: 15.5,
                                 fontWeight: FontWeight.bold,
                               ),
                             ),
